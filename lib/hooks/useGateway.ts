@@ -5,7 +5,7 @@ import type { SeatState, TaskItem, GatewayConfig } from "@/types/game";
 import { GatewayClient } from "../gateway";
 import type { ModelChoice } from "../gateway-handler";
 import { wireGatewayClient } from "../gateway-handler";
-import { getDefaultGatewayUrl } from "../utils";
+import { buildRuntimeGatewayUrl, getDefaultGatewayUrl } from "../utils";
 import { saveGatewayConfig } from "../persistence";
 import type { Action } from "../reducer";
 import { chatId, MAIN_SESSION_KEY, createEmptySessionMetrics } from "../reducer";
@@ -46,7 +46,8 @@ export function useGateway(refs: GatewayRefs) {
       configRef.current = cfg;
       modelCatalogRef.current = null;
 
-      const client = new GatewayClient(cfg.url, cfg.token);
+      const runtimeUrl = buildRuntimeGatewayUrl(cfg.url);
+      const client = new GatewayClient(runtimeUrl, cfg.token);
       clientRef.current = client;
 
       wireGatewayClient(client, {

@@ -5,7 +5,6 @@ import "./hud.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStudio } from "@/lib/store";
 import { isVisibleChatMessage } from "@/lib/constants";
-import { MAIN_SESSION_KEY } from "@/lib/reducer";
 import { useBgm } from "@/lib/useBgm";
 import { loadOnboardingDone, loadGatewayConfig, saveOnboardingDone } from "@/lib/persistence";
 import type { HudDockItem, HudPanelId } from "./HudDock";
@@ -51,17 +50,10 @@ export default function GameHud() {
     }
   }, [state.connection]);
 
-  const activeSessionKey = state.activeSessionKey ?? MAIN_SESSION_KEY;
-  const visibleTasks = useMemo(
-    () => state.tasks.filter((task) => task.sessionKey === activeSessionKey),
-    [activeSessionKey, state.tasks],
-  );
+  const visibleTasks = useMemo(() => state.tasks, [state.tasks]);
   const visibleMessages = useMemo(
-    () =>
-      state.chatMessages.filter(
-        (message) => message.sessionKey === activeSessionKey && isVisibleChatMessage(message),
-      ),
-    [activeSessionKey, state.chatMessages],
+    () => state.chatMessages.filter((message) => isVisibleChatMessage(message)),
+    [state.chatMessages],
   );
 
   // Top-right toolbar items (everything except chat)
@@ -154,6 +146,7 @@ export default function GameHud() {
                 isConnected={state.connection === "connected"}
                 sessions={state.sessions}
                 activeSessionKey={state.activeSessionKey}
+                seats={state.seats}
               />
             </div>
           )}

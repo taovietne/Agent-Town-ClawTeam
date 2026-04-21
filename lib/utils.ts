@@ -23,6 +23,24 @@ export function getDefaultGatewayUrl() {
   return "ws://localhost:3000/api/gateway";
 }
 
+function isAbsoluteGatewayProxyUrl(value: string): boolean {
+  return /^wss?:\/\/[^/]+\/api\/gateway(?:[/?#].*)?$/i.test(value);
+}
+
+export function buildRuntimeGatewayUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return getDefaultGatewayUrl();
+  if (isAbsoluteGatewayProxyUrl(trimmed)) return trimmed;
+
+  if (typeof window !== "undefined") {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const upstream = encodeURIComponent(trimmed);
+    return `${protocol}//${window.location.host}/api/gateway?upstream=${upstream}`;
+  }
+
+  return `${getDefaultGatewayUrl()}?upstream=${encodeURIComponent(trimmed)}`;
+}
+
 /**
  * Parse a user-friendly gateway address into a full WebSocket URL.
  *

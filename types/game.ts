@@ -83,7 +83,7 @@ export interface ChatMessageBase {
 }
 
 interface TextChatMessage extends ChatMessageBase {
-  role: "user" | "assistant" | "system";
+  role: "user" | "assistant" | "system" | "thinking";
   content: string;
   /** true while assistant message is still receiving streaming deltas */
   streaming?: boolean;
@@ -132,4 +132,11 @@ export interface StudioSnapshot {
   activeSessionKey?: string;
   sessionMetrics: SessionMetrics;
   sessions: SessionRecord[];
+}
+
+export interface ChatTaskOptions {
+  seatId?: string;
+  sessionKey?: string;
+  model?: string;
+  thinking?: string;
 }

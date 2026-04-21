@@ -13,6 +13,9 @@ import {
   type GatewayFrame,
   type SessionsListPayload,
   type SessionsPreviewPayload,
+  type ChatHistoryPayload,
+  type ChatHistoryMessage,
+  type HistoryContentBlock,
   type ModelsListPayload,
   type ModelChoice,
   isAgentPayload,
@@ -209,11 +212,13 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
   const dispatch = () => refs.dispatch();
 
   client.onStatus((s) => {
+    log.info("onStatus", { status: s, activeSessionKey: refs.activeSessionKey() });
     dispatch()({ type: "SET_CONNECTION", status: s });
     if (s === "connected") refresh(120);
   });
 
   client.on("agent", (payload: unknown) => {
+    log.info("event:agent", payload);
     if (!isAgentPayload(payload)) return;
     const p = payload;
     const runId = p.runId;
@@ -238,6 +243,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
       if (data.phase === "start" && !refs.seenStarts.has(runId)) {
         refs.seenStarts.add(runId);
         if (isSubagent) {
+          log.info("agent:lifecycle:start subagent", { runId, sessionKey, data });
           dispatch()({
             type: "ASSIGN_SEAT",
             runId,
@@ -260,9 +266,11 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
             },
           });
         } else {
+          log.info("agent:lifecycle:start main", { runId, sessionKey, data });
           refresh();
         }
       } else if (data.phase === "end") {
+        log.info("agent:lifecycle:end", { runId, sessionKey, data });
         if (isRunStopped(refs, runId)) {
           cleanupRun(refs, runId);
           refresh(400);
@@ -292,6 +300,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
         });
         refresh(400);
       } else if (data.phase === "error") {
+        log.error("agent:lifecycle:error", { runId, sessionKey, data });
         if (isRunStopped(refs, runId)) {
           cleanupRun(refs, runId);
           refresh(400);
@@ -324,6 +333,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
     }
 
     if (isToolData(stream, data)) {
+      log.info("event:tool", { runId, sessionKey, stream, data });
       if (isRunStopped(refs, runId)) return;
       const toolName = data.name ?? data.tool;
       if (toolName) {
@@ -350,6 +360,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
     }
 
     if (isAssistantDelta(stream, data)) {
+      log.debug("event:assistant-delta", { runId, sessionKey, stream, delta: data.delta });
       if (isRunStopped(refs, runId)) return;
       const delta = typeof data.delta === "string" ? data.delta : "";
       if (delta.length > 0) {
@@ -369,6 +380,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
   });
 
   client.on("chat", (payload: unknown) => {
+    log.info("event:chat", payload);
     if (!isChatPayload(payload)) return;
     const p = payload;
     const runId = p.runId;
@@ -381,6 +393,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
 
     const eventState = p.state;
     if (eventState === "final") {
+      log.info("chat:final", { runId, sessionKey, payload: p });
       if (isRunStopped(refs, runId)) {
         refresh(400);
         return;
@@ -414,6 +427,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
       }
       refresh(400);
     } else if (eventState === "error" || eventState === "aborted") {
+      log.error("chat:terminal-state", { runId, sessionKey, eventState, payload: p });
       const stopped = eventState === "aborted";
       const alreadyFinalized = isRunStopped(refs, runId);
       dispatch()({
@@ -441,6 +455,7 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
   });
 
   client.onFinalResponse((frame: unknown) => {
+    log.info("event:final-response", frame);
     if (typeof frame !== "object" || frame === null) return;
     const f = frame as GatewayFrame;
     const payload = f.payload;
@@ -468,6 +483,119 @@ export function wireGatewayClient(client: GatewayClient, refs: HandlerRefs) {
   });
 
   return { refresh, refreshSessionMetrics: () => refreshSessionMetrics(refs, client) };
+}
+
+function stringifyHistoryBlock(block: HistoryContentBlock): string {
+  if (block.type === "text") {
+    return typeof block.text === "string" ? block.text : "";
+  }
+  if (block.type === "thinking") {
+    return typeof block.thinking === "string" ? block.thinking : "";
+  }
+  if (block.type === "toolCall") {
+    const toolName = typeof block.name === "string" ? block.name : "toolCall";
+    const args = block.arguments ? `\n${fmtJson(block.arguments)}` : "";
+    return `${toolName}${args}`.trim();
+  }
+  return fmtJson(block);
+}
+
+function mapChatHistoryMessage(sessionKey: string, item: ChatHistoryMessage, index: number): ChatMessage[] {
+  const timestamp =
+    typeof item.timestamp === "number" ? new Date(item.timestamp).toISOString() : new Date().toISOString();
+  const runId = item.__openclaw?.id ?? `${sessionKey}_${index}`;
+  const role = item.role === "other" ? "system" : item.role;
+  const textContent = (item.content ?? [])
+    .filter((block) => block.type === "text")
+    .map((block) => stringifyHistoryBlock(block))
+    .filter(Boolean)
+    .join("\n\n");
+
+  if (role === "toolResult") {
+    const output = (item.content ?? []).map((block) => stringifyHistoryBlock(block)).filter(Boolean).join("\n\n");
+    return [
+      {
+        id: `history_${index}_${runId}`,
+        runId,
+        role: "tool",
+        content: item.toolName ?? "toolResult",
+        toolName: item.toolName ?? "toolResult",
+        toolOutput: output || undefined,
+        timestamp,
+        sessionKey,
+        actorName: item.senderLabel,
+      },
+    ];
+  }
+
+  const messages: ChatMessage[] = [];
+
+  for (const block of item.content ?? []) {
+    if (block.type === "thinking") {
+      const thinking = stringifyHistoryBlock(block).trim();
+      if (!thinking) continue;
+      messages.push({
+        id: `history_thinking_${index}_${runId}`,
+        runId,
+        role: "thinking",
+        content: thinking,
+        timestamp,
+        sessionKey,
+        actorName: item.senderLabel,
+      });
+    }
+  }
+
+  for (const block of item.content ?? []) {
+    if (block.type === "toolCall") {
+      const toolName = typeof block.name === "string" ? block.name : "toolCall";
+      messages.push({
+        id: `history_toolcall_${index}_${block.id ?? runId}`,
+        runId,
+        role: "tool",
+        content: toolName,
+        toolName,
+        toolInput: block.arguments ? fmtJson(block.arguments) : undefined,
+        timestamp,
+        sessionKey,
+        actorName: item.senderLabel,
+      });
+    }
+  }
+
+  if (role === "user" || role === "assistant" || role === "system") {
+    messages.unshift({
+      id: `history_${index}_${runId}`,
+      runId,
+      role,
+      content: textContent || (item.isError ? "Error" : ""),
+      timestamp,
+      sessionKey,
+      actorName: item.senderLabel,
+    });
+  }
+
+  return messages.filter((msg) => msg.role === "tool" || msg.content.trim().length > 0);
+}
+
+export async function loadSessionHistory(
+  client: GatewayClient,
+  sessionKey: string,
+): Promise<ChatMessage[]> {
+  if (client.status !== "connected") return [];
+
+  try {
+    const res = await client.request("chat.history", {
+      sessionKey,
+      limit: 200,
+    });
+    const payload = (res.payload ?? {}) as ChatHistoryPayload;
+    const items = Array.isArray(payload.messages) ? payload.messages : [];
+    return items.flatMap((item, index) => mapChatHistoryMessage(sessionKey, item, index));
+  } catch (err) {
+    log.error("chat.history failed:", err);
+    return [];
+  }
 }
 
 export async function loadSessionPreview(

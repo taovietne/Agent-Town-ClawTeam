@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject } from "react";
-import type { SeatState, TaskItem } from "@/types/game";
+import type { ChatTaskOptions, SeatState, TaskItem } from "@/types/game";
 import type { GatewayClient } from "../gateway";
 import type { GatewayFrame } from "../gateway-types";
 import { gameEvents } from "../events";
@@ -25,21 +25,51 @@ export interface TaskRouterRefs {
 
 export function useTaskRouter(refs: TaskRouterRefs) {
   const sessionQueueRef = useRef<
-    Map<string, Array<{ taskId: string; message: string; seatId?: string }>>
+    Map<string, Array<{ taskId: string; message: string; options?: ChatTaskOptions }>>
   >(new Map());
 
   const sendTaskToGateway = useCallback(
-    (taskId: string, message: string, seatId?: string) => {
+    (taskId: string, message: string, options?: ChatTaskOptions) => {
       const client = refs.clientRef.current;
-      if (!client || client.status !== "connected") return;
+      if (!client || client.status !== "connected") {
+        log.warn("sendTaskToGateway skipped: gateway not connected", {
+          taskId,
+          seatId: options?.seatId,
+          clientPresent: !!client,
+          clientStatus: client?.status,
+          message,
+          sessionKey: options?.sessionKey,
+          model: options?.model,
+        });
+        return;
+      }
       const task = findTask(refs.tasks.current, taskId);
+      const seatId = options?.seatId;
 
       const seat = seatId ? refs.seats.current.find((s) => s.seatId === seatId) : undefined;
       const isAgentSeat = seat?.seatType === "agent" && seat.agentConfig?.agentId;
-      const sessionKey = isAgentSeat
-        ? `agent:${seat!.agentConfig!.agentId}:main`
-        : (task?.sessionKey ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY);
+      const sessionKey =
+        options?.sessionKey ??
+        (isAgentSeat
+          ? `agent:${seat!.agentConfig!.agentId}:main`
+          : (task?.sessionKey ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY));
       const actorName = task?.actorName ?? resolveSeatLabelForTask(refs.seats.current, seatId);
+      const selectedModel = options?.model?.trim() || undefined;
+      const thinkingMode = options?.thinking?.trim() || undefined;
+
+      log.info("sendTaskToGateway:start", {
+        taskId,
+        seatId,
+        seatLabel: seat?.label,
+        seatType: seat?.seatType,
+        seatAgentId: seat?.agentConfig?.agentId,
+        isAgentSeat,
+        sessionKey,
+        actorName,
+        message,
+        model: selectedModel,
+        thinking: thinkingMode,
+      });
 
       refs.dispatch.current({ type: "UPDATE_TASK", taskId, patch: { status: "submitted" } });
       if (seatId) {
@@ -59,13 +89,20 @@ export function useTaskRouter(refs: TaskRouterRefs) {
         .request("chat.send", {
           sessionKey,
           message,
+          ...(selectedModel ? { model: selectedModel } : {}),
+          ...(thinkingMode ? { thinking: thinkingMode } : {}),
           idempotencyKey: taskId,
-          // Passed through to the Auggie bridge for personality injection;
-          // OpenClaw ignores unknown params.
-          seatLabel: seat?.label,
-          seatRole: seat?.roleTitle,
         })
         .then((res: GatewayFrame) => {
+          log.info("sendTaskToGateway:chat.send resolved", {
+            taskId,
+            seatId,
+            sessionKey,
+            actorName,
+            model: selectedModel,
+            thinking: thinkingMode,
+            response: res,
+          });
           const runId = (res.payload?.runId as string) ?? undefined;
           const finalRunId = runId ?? taskId;
           if (actorName) {
@@ -81,7 +118,16 @@ export function useTaskRouter(refs: TaskRouterRefs) {
           gameEvents.emit("task-bound", taskId, finalRunId);
         })
         .catch((err: Error) => {
-          log.error("assign failed:", err);
+          log.error("sendTaskToGateway:chat.send rejected", {
+            taskId,
+            seatId,
+            sessionKey,
+            actorName,
+            model: selectedModel,
+            thinking: thinkingMode,
+            errorMessage: err.message,
+            errorStack: err.stack,
+          });
           refs.dispatch.current({ type: "UPDATE_TASK", taskId, patch: { status: "failed" } });
           refs.dispatch.current({ type: "SET_SEAT_STATUS", runId: taskId, status: "failed" });
           gameEvents.emit("task-failed", taskId);
@@ -107,19 +153,41 @@ export function useTaskRouter(refs: TaskRouterRefs) {
       if (!queue || queue.length === 0) return;
       const next = queue.shift()!;
       if (queue.length === 0) sessionQueueRef.current.delete(sessionKey);
-      sendTaskToGateway(next.taskId, next.message, next.seatId);
+      sendTaskToGateway(next.taskId, next.message, next.options);
     },
     [sendTaskToGateway],
   );
 
   const assignTask = useCallback(
-    (message: string, seatId?: string) => {
+    (message: string, options?: ChatTaskOptions) => {
       const client = refs.clientRef.current;
-      if (!client || client.status !== "connected") return;
+      if (!client || client.status !== "connected") {
+        log.warn("assignTask skipped: gateway not connected", {
+          seatId: options?.seatId,
+          clientPresent: !!client,
+          clientStatus: client?.status,
+          message,
+          sessionKey: options?.sessionKey,
+          model: options?.model,
+          thinking: options?.thinking,
+        });
+        return;
+      }
 
       const taskId = refs.nextTaskId();
-      const sessionKey = refs.activeSessionKey.current ?? MAIN_SESSION_KEY;
+      const seatId = options?.seatId;
+      const sessionKey = options?.sessionKey ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY;
       const actorName = seatId ? resolveSeatLabelForTask(refs.seats.current, seatId) : undefined;
+
+      log.info("assignTask:create", {
+        taskId,
+        seatId,
+        sessionKey,
+        actorName,
+        message,
+        model: options?.model,
+        thinking: options?.thinking,
+      });
 
       refs.dispatch.current({
         type: "ADD_TASK",
@@ -196,6 +264,7 @@ export function useTaskRouter(refs: TaskRouterRefs) {
   // task-ready: queue or send immediately
   useEffect(() => {
     return gameEvents.on("task-ready", (taskId, message, seatId) => {
+      log.info("event:task-ready", { taskId, seatId, message });
       const task = findTask(refs.tasks.current, taskId);
       const sessionKey = task?.sessionKey ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY;
       const hasRunning = refs.tasks.current.some(
@@ -205,18 +274,33 @@ export function useTaskRouter(refs: TaskRouterRefs) {
           (t.status === "running" || t.status === "submitted"),
       );
       if (hasRunning) {
+        log.info("event:task-ready queued", { taskId, seatId, sessionKey, message });
         const queue = sessionQueueRef.current.get(sessionKey) ?? [];
-        queue.push({ taskId, message, seatId });
+        const taskSeat = task?.seatId ?? seatId;
+        const taskOptions: ChatTaskOptions = {
+          seatId: taskSeat,
+          sessionKey,
+        };
+        queue.push({
+          taskId,
+          message,
+          options: taskOptions,
+        });
         sessionQueueRef.current.set(sessionKey, queue);
         return;
       }
-      sendTaskToGateway(taskId, message, seatId);
+      log.info("event:task-ready dispatch immediately", { taskId, seatId, sessionKey });
+      sendTaskToGateway(taskId, message, {
+        seatId: task?.seatId ?? seatId,
+        sessionKey,
+      });
     });
   }, [sendTaskToGateway, refs]);
 
   // drain queue on completion/failure/abort
   useEffect(() => {
     const drain = (runId: string) => {
+      log.info("event:drain queue", { runId });
       const task = findTask(refs.tasks.current, runId);
       if (task?.sessionKey) drainSessionQueue(task.sessionKey);
     };

@@ -24,6 +24,12 @@ function useSessionsForSeat(seatId: string | undefined) {
     const bound = getBoundSessionForSeat(seatId);
     if (bound) keys.add(bound);
 
+    // Fallback to all known gateway sessions so older remote sessions still show up,
+    // matching the control UI behavior more closely than local-task-only filtering.
+    for (const session of state.sessions) {
+      keys.add(session.key);
+    }
+
     return [...keys]
       .map((key) => {
         const rec = state.sessions.find((s) => s.key === key);

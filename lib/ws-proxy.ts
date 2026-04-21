@@ -23,8 +23,14 @@ function isForwardableCloseCode(code: number) {
   );
 }
 
-function proxyWebSocket(clientWs: WebSocket, gatewayUrl: string) {
-  const upstream = new WebSocket(gatewayUrl);
+function proxyWebSocket(
+  clientWs: WebSocket,
+  gatewayUrl: string,
+  forwardedOrigin?: string,
+) {
+  const upstream = forwardedOrigin
+    ? new WebSocket(gatewayUrl, { headers: { Origin: forwardedOrigin } })
+    : new WebSocket(gatewayUrl);
   const bufferedMessages: Array<{ data: RawData; isBinary: boolean }> = [];
 
   const connectTimeout = setTimeout(() => {
@@ -103,26 +109,48 @@ function proxyWebSocket(clientWs: WebSocket, gatewayUrl: string) {
   });
 }
 
-/** Validate WebSocket upgrade origin against host header. */
+/** Validate WebSocket upgrade origin against effective host headers (proxy-aware). */
 function checkOrigin(req: IncomingMessage, socket: Duplex): boolean {
   const origin = req.headers.origin;
-  const host = req.headers.host;
-  if (origin && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
-        proxyLog.warn(`Rejected WS upgrade: origin ${origin} does not match host ${host}`);
-        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-        socket.destroy();
-        return false;
-      }
-    } catch {
-      proxyLog.warn(`Rejected WS upgrade: invalid origin ${origin}`);
-      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-      socket.destroy();
-      return false;
+  if (!origin) return true;
+
+  let originHost = "";
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    proxyLog.warn(`Rejected WS upgrade: invalid origin ${origin}`);
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return false;
+  }
+
+  const rawForwardedHost = req.headers["x-forwarded-host"];
+  const forwardedHost =
+    typeof rawForwardedHost === "string"
+      ? rawForwardedHost
+      : Array.isArray(rawForwardedHost)
+        ? rawForwardedHost.join(",")
+        : "";
+
+  const expectedHosts = new Set<string>();
+  const directHost = req.headers.host;
+  if (directHost) expectedHosts.add(directHost);
+  if (forwardedHost) {
+    for (const h of forwardedHost.split(",").map((s) => s.trim()).filter(Boolean)) {
+      expectedHosts.add(h);
     }
   }
+
+  if (expectedHosts.size === 0) return true;
+  if (!expectedHosts.has(originHost)) {
+    proxyLog.warn(
+      `Rejected WS upgrade: origin ${originHost} not in expected hosts [${Array.from(expectedHosts).join(", ")}]`,
+    );
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return false;
+  }
+
   return true;
 }
 
@@ -138,12 +166,19 @@ export function attachWsProxy(
   const wss = new WebSocketServer({ noServer: true });
 
   server.on("upgrade", (req, socket, head) => {
-    if (req.url === path) {
-      if (!checkOrigin(req, socket)) return;
-      wss.handleUpgrade(req, socket as Duplex, head, (clientWs) => {
-        proxyWebSocket(clientWs, gatewayUrl);
-      });
-    }
+    if (!req.url) return;
+    const parsed = new URL(req.url, "http://localhost");
+    if (parsed.pathname !== path) return;
+
+    if (!checkOrigin(req, socket)) return;
+
+    const upstreamOverride = parsed.searchParams.get("upstream")?.trim();
+    const effectiveGatewayUrl = upstreamOverride || gatewayUrl;
+
+    wss.handleUpgrade(req, socket as Duplex, head, (clientWs) => {
+      const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+      proxyWebSocket(clientWs, effectiveGatewayUrl, originHeader);
+    });
   });
 
   wss.on("error", (err) => {

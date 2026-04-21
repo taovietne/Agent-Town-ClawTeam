@@ -115,6 +115,54 @@ export interface SessionsPreviewPayload {
   previews?: SessionsPreviewEntry[];
 }
 
+export interface HistoryContentTextBlock {
+  type: "text";
+  text?: string;
+}
+
+export interface HistoryContentToolCallBlock {
+  type: "toolCall";
+  id?: string;
+  name?: string;
+  arguments?: unknown;
+}
+
+export interface HistoryContentThinkingBlock {
+  type: "thinking";
+  thinking?: string;
+}
+
+export interface HistoryContentUnknownBlock {
+  type: string;
+  [key: string]: unknown;
+}
+
+export type HistoryContentBlock =
+  | HistoryContentTextBlock
+  | HistoryContentToolCallBlock
+  | HistoryContentThinkingBlock
+  | HistoryContentUnknownBlock;
+
+export interface ChatHistoryMessage {
+  role?: string;
+  content?: HistoryContentBlock[];
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  timestamp?: number;
+  senderLabel?: string;
+  __openclaw?: {
+    seq?: number;
+    id?: string;
+  };
+}
+
+export interface ChatHistoryPayload {
+  sessionKey?: string;
+  sessionId?: string;
+  messages?: ChatHistoryMessage[];
+}
+
 export interface ModelChoice {
   id: string;
   provider: string;

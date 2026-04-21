@@ -11,7 +11,14 @@ import {
   type ReactNode,
 } from "react";
 import React from "react";
-import type { SeatState, TaskItem, GatewayConfig, ChatMessage } from "@/types/game";
+import type {
+  SeatState,
+  TaskItem,
+  GatewayConfig,
+  ChatMessage,
+  ChatTaskOptions,
+  SessionRecord,
+} from "@/types/game";
 import type { StudioSnapshot } from "@/types/game";
 import { gameEvents } from "./events";
 import {
@@ -47,7 +54,7 @@ interface StudioContextValue {
   state: StudioSnapshot;
   connect: (config?: GatewayConfig) => void;
   disconnect: () => void;
-  assignTask: (message: string, seatId?: string) => void;
+  assignTask: (message: string, options?: ChatTaskOptions) => void;
   updateSeatConfig: (seatId: string, patch: Partial<SeatState>) => void;
   newSession: () => void;
   switchSession: (sessionKey: string) => void;
@@ -55,6 +62,7 @@ interface StudioContextValue {
   newSessionForSeat: (seatId: string) => void;
   getBoundSessionForSeat: (seatId: string) => string | undefined;
   loadSessionChat: (sessionKey: string) => Promise<ChatMessage[]>;
+  listSessionsForAgent: (agentId?: string) => Promise<SessionRecord[]>;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -78,6 +86,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const seatConfigRef = useRef<PersistedSeatConfig[]>([]);
   const activeSessionKeyRef = useRef<string | undefined>(undefined);
   const taskCounterRef = useRef(0);
+  const sessionsRef = useRef(state.sessions);
+  sessionsRef.current = state.sessions;
 
   const setActiveSessionKey = useCallback((sessionKey?: string) => {
     activeSessionKeyRef.current = sessionKey;
@@ -103,6 +113,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const session = useSession({
     dispatch: dispatchRef,
     clientRef: gateway.clientRef,
+    sessions: sessionsRef,
     activeSessionKey: activeSessionKeyRef,
     setActiveSessionKey: setActiveSessionKeyDirect,
     seenStarts: gateway.seenStartsRef,
@@ -181,6 +192,48 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateServerSeatConfigs() {
+      try {
+        const res = await fetch("/api/internal/seat-configs", { cache: "no-store" });
+        if (!res.ok) return;
+        const payload = (await res.json()) as { seatConfigs?: PersistedSeatConfig[] };
+        const seatConfigs = Array.isArray(payload.seatConfigs) ? payload.seatConfigs : [];
+        if (cancelled || seatConfigs.length === 0) return;
+        seatConfigRef.current = seatConfigs;
+        if (seatsRef.current.length > 0) {
+          const currentById = new Map(seatsRef.current.map((seat) => [seat.seatId, seat]));
+          for (const config of seatConfigs) {
+            const current = currentById.get(config.seatId);
+            if (!current) continue;
+            dispatchRef.current({
+              type: "UPDATE_SEAT_CONFIG",
+              seatId: config.seatId,
+              patch: {
+                label: config.label,
+                seatType: config.seatType,
+                roleTitle: config.roleTitle,
+                assigned: config.assigned,
+                spriteKey: config.spriteKey,
+                spritePath: config.spritePath,
+                agentConfig: config.agentConfig,
+              },
+            });
+          }
+        }
+      } catch {
+        // backend persistence is best-effort; local fallback remains in place
+      }
+    }
+
+    void hydrateServerSeatConfigs();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // ── Seat sync: merge discovered seats with persisted configs ──
   useEffect(() => {
     const unsub = gameEvents.on("seats-discovered", (discovered) => {
@@ -249,6 +302,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [state.tasks, state.chatMessages, state.sessions]);
 
   useEffect(() => {
+    sessionsRef.current = state.sessions;
+  }, [state.sessions]);
+
+  useEffect(() => {
+    if (state.seats.length === 0) return;
+
     const configs: PersistedSeatConfig[] = state.seats.map((seat) => ({
       seatId: seat.seatId,
       label: seat.label,
@@ -265,6 +324,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
     // Sync worker roster to server for auggie MCP dispatch
     if (typeof window !== "undefined") {
+      fetch("/api/internal/seat-configs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatConfigs: configs }),
+      }).catch(() => {
+        /* ignore - local persistence still exists */
+      });
+
       fetch("/api/internal/seat-sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -311,6 +378,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         newSessionForSeat: session.newSessionForSeat,
         getBoundSessionForSeat: session.getBoundSessionForSeat,
         loadSessionChat: session.loadSessionChat,
+        listSessionsForAgent: session.listSessionsForAgent,
       },
     },
     children,

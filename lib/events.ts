@@ -41,6 +41,7 @@ class GameEventBus {
   }
 
   emit<K extends keyof GameEventMap>(event: K, ...args: GameEventMap[K]) {
+    log.info(`emit:${String(event)}`, ...args);
     this.listeners.get(event)?.forEach((fn) => {
       try {
         fn(...args);
@@ -52,3 +53,9 @@ class GameEventBus {
 }
 
 export const gameEvents = new GameEventBus();
+
+if (typeof window !== "undefined") {
+  // Debug surface for browser automation / manual QA.
+  (window as Window & { __AGENT_TOWN_EVENT_BUS__?: GameEventBus }).__AGENT_TOWN_EVENT_BUS__ =
+    gameEvents;
+}

@@ -3,6 +3,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useStudio } from "@/lib/store";
 import { gameEvents } from "@/lib/events";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("TerminalModal");
 
 export default function TerminalModal() {
   const [open, setOpen] = useState(false);
@@ -62,7 +65,13 @@ export default function TerminalModal() {
   const handleSubmit = () => {
     const trimmed = input.trim();
     if (!trimmed || !isConnected) return;
-    assignTask(trimmed, targetSeatId);
+    log.info("handleSubmit", {
+      message: trimmed,
+      targetSeatId,
+      messageLength: trimmed.length,
+      activeSessionKey: state.activeSessionKey,
+    });
+    assignTask(trimmed, targetSeatId ? { seatId: targetSeatId } : undefined);
     setInput("");
     close();
   };

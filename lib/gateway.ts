@@ -13,6 +13,9 @@
  */
 
 import type { GatewayFrame } from "./gateway-types";
+import { createLogger } from "./logger";
+
+const log = createLogger("GatewayClient");
 
 type Listener = (payload: unknown) => void;
 
@@ -54,6 +57,7 @@ export class GatewayClient {
   private _grantedScopes: Set<string> = new Set();
   private url: string;
   private token: string;
+  private instanceId: string | null = null;
 
   private connectReject: ((err: Error) => void) | null = null;
   private connectSettled = false;
@@ -109,6 +113,7 @@ export class GatewayClient {
         this.ws = null;
       }
 
+      log.info("connectOnce:start", { url: this.url });
       this.setStatus("connecting");
       this.connectSettled = false;
       this.connectReject = reject;
@@ -117,6 +122,7 @@ export class GatewayClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        log.info("socket:onopen", { url: this.url });
         // Wait for connect.challenge event from server
       };
 
@@ -125,8 +131,10 @@ export class GatewayClient {
         try {
           frame = JSON.parse(typeof ev.data === "string" ? ev.data : "{}");
         } catch {
+          log.warn("socket:onmessage invalid JSON", { raw: ev.data });
           return;
         }
+        log.info("socket:onmessage", frame);
         this.handleFrame(frame, (res) => {
           if (!this.connectSettled) {
             this.connectSettled = true;
@@ -138,6 +146,10 @@ export class GatewayClient {
       };
 
       ws.onerror = () => {
+        log.error("socket:onerror", {
+          url: this.url,
+          status: this._status,
+        });
         // Don't overwrite terminal states set by handshake failure
         if (
           this._status !== "auth_failed" &&
@@ -150,6 +162,12 @@ export class GatewayClient {
       };
 
       ws.onclose = () => {
+        log.warn("socket:onclose", {
+          url: this.url,
+          status: this._status,
+          reconnectAttempt: this.reconnectAttempt,
+          intentionalClose: this.intentionalClose,
+        });
         const wasConnected = this._status === "connected";
         // Don't overwrite terminal states set by handshake failure
         if (
@@ -187,6 +205,7 @@ export class GatewayClient {
       RECONNECT_BASE_MS * Math.pow(RECONNECT_FACTOR, this.reconnectAttempt),
       RECONNECT_MAX_MS,
     );
+    log.warn("scheduleReconnect", { wasConnected, reconnectAttempt: this.reconnectAttempt, delay });
     this.reconnectAttempt++;
 
     this.reconnectTimer = setTimeout(() => {
@@ -216,6 +235,7 @@ export class GatewayClient {
   }
 
   private handleFrame(frame: GatewayFrame, onConnected?: (res: GatewayFrame) => void) {
+    log.info("handleFrame", frame);
     if (frame.type === "event") {
       if (frame.event === "connect.challenge") {
         this.sendConnectHandshake();
@@ -274,16 +294,36 @@ export class GatewayClient {
 
   private storeGrantedScopes(frame: GatewayFrame) {
     this._grantedScopes.clear();
-    const scopes = frame.payload?.scopes;
+    const payload = frame.payload as
+      | {
+          scopes?: unknown;
+          auth?: { scopes?: unknown };
+          snapshot?: { presence?: Array<{ instanceId?: unknown; scopes?: unknown }> };
+        }
+      | undefined;
+    const directScopes = payload?.scopes;
+    const authScopes = payload?.auth?.scopes;
+    const presenceScopes = Array.isArray(payload?.snapshot?.presence)
+      ? payload?.snapshot?.presence.find(
+          (entry) =>
+            typeof entry?.instanceId === "string" && entry.instanceId === this.instanceId,
+        )?.scopes
+      : undefined;
+    const scopes =
+      (Array.isArray(directScopes) ? directScopes : undefined) ??
+      (Array.isArray(authScopes) ? authScopes : undefined) ??
+      (Array.isArray(presenceScopes) ? presenceScopes : undefined);
     if (Array.isArray(scopes)) {
       for (const s of scopes) {
         if (typeof s === "string") this._grantedScopes.add(s);
       }
     }
+    log.info("storeGrantedScopes", { scopes: [...this._grantedScopes] });
   }
 
   private sendConnectHandshake() {
     const id = nextId();
+    this.instanceId = `aw-${Date.now()}`;
     const frame: GatewayFrame = {
       type: "req",
       id,
@@ -292,13 +332,14 @@ export class GatewayClient {
         minProtocol: 3,
         maxProtocol: 3,
         client: {
-          id: "gateway-client",
+          id: "openclaw-control-ui",
           displayName: "Agent Town",
           version: "1.0.0",
           platform: "web",
-          mode: "backend",
-          instanceId: `aw-${Date.now()}`,
+          mode: "ui",
+          instanceId: this.instanceId,
         },
+        caps: ["tool-events"],
         auth: { token: this.token },
         role: "operator",
         scopes: ["operator.read", "operator.write", "operator.admin"],
@@ -324,6 +365,7 @@ export class GatewayClient {
       timer,
     });
 
+    log.info("sendConnectHandshake", { id, url: this.url, scopes: frame.params?.scopes });
     this.ws?.send(JSON.stringify(frame));
   }
 
@@ -341,12 +383,14 @@ export class GatewayClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        log.error("request:timeout", { id, method, params, timeoutMs });
         reject(new Error(`Timeout: ${method}`));
       }, timeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
 
       const frame: GatewayFrame = { type: "req", id, method, params };
+      log.info("request:send", frame);
       this.ws!.send(JSON.stringify(frame));
     });
   }
@@ -356,6 +400,7 @@ export class GatewayClient {
   }
 
   disconnect() {
+    log.info("disconnect", { url: this.url, intentional: true });
     this.intentionalClose = true;
     this.autoReconnect = false;
 

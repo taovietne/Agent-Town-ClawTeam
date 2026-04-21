@@ -23,6 +23,17 @@ export default function MessageBubble({
     return <ToolBubble msg={msg} />;
   }
 
+  if (msg.role === "thinking") {
+    return (
+      <div className="hud-chat__bubble hud-chat__bubble--thinking">
+        <div className="hud-chat__header">
+          <div className="hud-chat__role">Thinking</div>
+        </div>
+        <div className="hud-chat__content">{msg.content}</div>
+      </div>
+    );
+  }
+
   const handleStop = () => {
     if (onStop) onStop();
   };

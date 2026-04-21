@@ -263,6 +263,38 @@
   max-height: none;
 }
 
+.hud-chat-toolbar-wrap {
+  padding: 10px 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.chat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.chat-controls__group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-controls__dropdown-wrap {
+  position: relative;
+}
+
+.chat-controls__dropdown {
+  bottom: auto;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 200px;
+  max-width: 280px;
+}
+
 .hud-chat-input-row {
   display: flex;
   gap: 6px;

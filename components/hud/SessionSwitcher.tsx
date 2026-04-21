@@ -9,9 +9,13 @@ import type { SessionRecord } from "@/types/game";
 export default function SessionSwitcher({
   sessions,
   activeKey,
+  onNewSession,
+  onSwitchSession,
 }: {
   sessions: SessionRecord[];
   activeKey?: string;
+  onNewSession?: () => void;
+  onSwitchSession?: (sessionKey: string) => void;
 }) {
   const { newSession, switchSession } = useStudio();
   const [open, setOpen] = useState(false);
@@ -57,7 +61,8 @@ export default function SessionSwitcher({
         className="pixel-button pixel-button--primary"
         style={{ fontSize: 7, padding: "3px 6px", whiteSpace: "nowrap" }}
         onClick={() => {
-          newSession();
+          if (onNewSession) onNewSession();
+          else newSession();
           setOpen(false);
         }}
         title="New session"
@@ -78,7 +83,8 @@ export default function SessionSwitcher({
                   type="button"
                   className={`session-dropdown__item ${isActive ? "session-dropdown__item--active" : ""}`}
                   onClick={() => {
-                    switchSession(session.key);
+                    if (onSwitchSession) onSwitchSession(session.key);
+                    else switchSession(session.key);
                     setOpen(false);
                   }}
                 >

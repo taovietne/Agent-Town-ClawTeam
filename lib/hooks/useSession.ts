@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject } from "react";
-import type { ChatMessage } from "@/types/game";
+import type { ChatMessage, SessionRecord } from "@/types/game";
 import type { GatewayClient } from "../gateway";
-import { loadSessionPreview } from "../gateway-handler";
+import { loadSessionHistory } from "../gateway-handler";
 import { gameEvents } from "../events";
 import { saveActiveSessionKey } from "../persistence";
 import type { Action } from "../reducer";
@@ -15,6 +15,7 @@ const log = createLogger("Session");
 export interface SessionRefs {
   dispatch: MutableRefObject<Dispatch<Action>>;
   clientRef: MutableRefObject<GatewayClient | null>;
+  sessions: MutableRefObject<SessionRecord[]>;
   activeSessionKey: MutableRefObject<string | undefined>;
   setActiveSessionKey: (key: string | undefined) => void;
   seenStarts: MutableRefObject<Set<string>>;
@@ -59,9 +60,9 @@ export function useSession(refs: SessionRefs) {
       const client = refs.clientRef.current;
       let messages: ChatMessage[] = [];
       try {
-        messages = client ? await loadSessionPreview(client, sessionKey) : [];
+        messages = client ? await loadSessionHistory(client, sessionKey) : [];
       } catch (err) {
-        log.error("loadSessionPreview failed:", err);
+        log.error("loadSessionHistory failed:", err);
       }
 
       if (refs.activeSessionKey.current !== sessionKey) return;
@@ -108,10 +109,48 @@ export function useSession(refs: SessionRefs) {
       const client = refs.clientRef.current;
       if (!client || client.status !== "connected") return [];
       try {
-        return await loadSessionPreview(client, sessionKey);
+        return await loadSessionHistory(client, sessionKey);
       } catch (err) {
         log.error("loadSessionChat failed:", err);
         return [];
+      }
+    },
+    [refs],
+  );
+
+  const listSessionsForAgent = useCallback(
+    async (agentId?: string): Promise<SessionRecord[]> => {
+      const client = refs.clientRef.current;
+      if (!client || client.status !== "connected" || !client.hasScope("operator.read")) {
+        return refs.sessions.current.filter((session) => {
+          if (!agentId) return session.key.startsWith("agent:main:");
+          return session.key.startsWith(`agent:${agentId}:`);
+        });
+      }
+
+      try {
+        const response = await client.request("sessions.list", agentId ? { agentId } : {});
+        const payload = (response.payload ?? {}) as { sessions?: Array<{ key?: string; createdAt?: number }> };
+        const rows = Array.isArray(payload.sessions) ? payload.sessions : [];
+        return rows.reduce<SessionRecord[]>((acc, row, index) => {
+          const key = typeof row.key === "string" ? row.key : undefined;
+          if (!key) return acc;
+          acc.push({
+            key,
+            label: `Session ${rows.length - index}`,
+            createdAt:
+              typeof row.createdAt === "number"
+                ? new Date(row.createdAt).toISOString()
+                : new Date().toISOString(),
+          });
+          return acc;
+        }, []);
+      } catch (err) {
+        log.error("listSessionsForAgent failed:", err);
+        return refs.sessions.current.filter((session) => {
+          if (!agentId) return session.key.startsWith("agent:main:");
+          return session.key.startsWith(`agent:${agentId}:`);
+        });
       }
     },
     [refs],
@@ -132,5 +171,6 @@ export function useSession(refs: SessionRefs) {
     newSessionForSeat,
     getBoundSessionForSeat,
     loadSessionChat,
+    listSessionsForAgent,
   };
 }
