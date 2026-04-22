@@ -27,7 +27,7 @@ export default function Page() {
             </GameErrorBoundary>
           </div>
           {/* HUD overlay — floating UI on top */}
-          <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 20 }}>
+          <div className="absolute inset-0" style={{ zIndex: 20 }}>
             <GameHud />
           </div>
           <TerminalModal />

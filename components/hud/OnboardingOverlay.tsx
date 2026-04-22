@@ -71,7 +71,7 @@ export default function OnboardingOverlay({ onDone }: Props) {
           inset: 0,
           zIndex: 90,
           background: "rgba(0,0,0,0.7)",
-          pointerEvents: "auto",
+          pointerEvents: "none",
           clipPath: `polygon(
             0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
             ${spotX}px ${spotY}px,
@@ -81,7 +81,6 @@ export default function OnboardingOverlay({ onDone }: Props) {
             ${spotX}px ${spotY}px
           )`,
         }}
-        onClick={finish}
       />
 
       {/* Pulsing ring around the button */}

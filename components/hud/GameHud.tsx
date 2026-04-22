@@ -146,6 +146,7 @@ export default function GameHud() {
                 isConnected={state.connection === "connected"}
                 sessions={state.sessions}
                 activeSessionKey={state.activeSessionKey}
+                sessionMetrics={state.sessionMetrics}
                 seats={state.seats}
               />
             </div>
