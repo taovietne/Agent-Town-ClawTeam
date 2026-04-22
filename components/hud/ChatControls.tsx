@@ -37,11 +37,22 @@ function DropdownButton({
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
-        maxWidth: 150,
+        minWidth: 132,
+        maxWidth: 184,
       }}
       onClick={onClick}
     >
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+      <span
+        style={{
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          display: "block",
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        {label}
+      </span>
       <ChevronDown
         size={10}
         style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }}
@@ -83,7 +94,7 @@ export default function ChatControls({
   return (
     <div ref={rootRef} className="chat-controls">
       <div className="chat-controls__group">
-        <div className="chat-controls__dropdown-wrap">
+        <div className="chat-controls__dropdown-wrap chat-controls__dropdown-wrap--model">
           <DropdownButton
             label={modelLabel}
             open={modelOpen}
@@ -93,7 +104,7 @@ export default function ChatControls({
             }}
           />
           {modelOpen && (
-            <div className="session-dropdown chat-controls__dropdown">
+            <div className="session-dropdown chat-controls__dropdown chat-controls__dropdown--model">
               <button
                 type="button"
                 className={`session-dropdown__item ${selectedModel === "" ? "session-dropdown__item--active" : ""}`}

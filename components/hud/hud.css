@@ -215,6 +215,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .hud-flyout__title {
@@ -266,6 +267,19 @@
 .hud-chat-toolbar-wrap {
   padding: 10px 12px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  position: relative;
+  z-index: 4;
+  overflow: visible;
+}
+
+.hud-chat-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  width: 100%;
 }
 
 .chat-controls {
@@ -274,6 +288,9 @@
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 10px;
+  position: relative;
+  z-index: 4;
+  overflow: visible;
 }
 
 .chat-controls__group {
@@ -281,18 +298,66 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  position: relative;
+  overflow: visible;
 }
 
 .chat-controls__dropdown-wrap {
   position: relative;
+  display: inline-flex;
+  min-width: 0;
+  overflow: visible;
 }
 
 .chat-controls__dropdown {
-  bottom: auto;
-  top: calc(100% + 4px);
+  bottom: calc(100% + 4px);
+  top: auto;
   right: 0;
-  min-width: 200px;
-  max-width: 280px;
+  min-width: max(220px, 100%);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.chat-controls__dropdown::-webkit-scrollbar,
+.session-dropdown::-webkit-scrollbar {
+  width: 2px;
+  height: 2px;
+}
+
+.chat-controls__dropdown::-webkit-scrollbar-thumb,
+.session-dropdown::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+.chat-controls__dropdown::-webkit-scrollbar-track,
+.session-dropdown::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-controls__dropdown-wrap--model {
+  z-index: 70;
+}
+
+.chat-controls__dropdown--model {
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  z-index: 90;
+  display: block;
+  min-height: max-content;
+  z-index: 90;
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: 4px 4px 16px rgba(0, 0, 0, 0.55);
 }
 
 .hud-chat-input-row {
@@ -303,6 +368,68 @@
   padding: 10px 12px 12px;
   border-top: 1px solid var(--pixel-border);
   background: rgba(0, 0, 0, 0.15);
+  position: relative;
+}
+
+.hud-chat-slash-menu {
+  position: absolute;
+  left: 12px;
+  right: 58px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--pixel-bg) 92%, black 8%);
+  border: 2px solid var(--pixel-border);
+  border-radius: var(--pixel-radius);
+  box-shadow: 4px 4px 16px rgba(0, 0, 0, 0.45);
+  z-index: 95;
+}
+
+.hud-chat-slash-menu__title {
+  padding: 2px 4px 6px;
+  font-family: var(--pixel-font);
+  font-size: 8px;
+  color: var(--pixel-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hud-chat-slash-menu__item {
+  display: grid;
+  grid-template-columns: minmax(88px, 110px) minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pixel-text);
+  text-align: left;
+  padding: 6px 8px;
+  cursor: pointer;
+  font-family: var(--pixel-font-chat);
+}
+
+.hud-chat-slash-menu__item:hover,
+.hud-chat-slash-menu__item--active {
+  background: rgba(201, 162, 39, 0.18);
+}
+
+.hud-chat-slash-menu__name {
+  font-size: 12px;
+  color: var(--pixel-accent-hover);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hud-chat-slash-menu__summary {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--pixel-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-panel__stack {
@@ -896,6 +1023,9 @@
   display: inline-flex;
   gap: 4px;
   align-items: center;
+  min-width: 0;
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
 }
 
 .session-dropdown {
@@ -906,12 +1036,16 @@
   max-width: 240px;
   max-height: 200px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   background: var(--pixel-bg);
   border: 2px solid var(--pixel-border);
   border-radius: var(--pixel-radius);
   z-index: 50;
   font-family: var(--pixel-font);
   font-size: 8px;
+  box-shadow: 4px 4px 16px rgba(0, 0, 0, 0.45);
 }
 
 .session-dropdown__empty {
@@ -931,6 +1065,12 @@
   text-align: left;
   font-family: inherit;
   font-size: inherit;
+}
+
+.session-dropdown__item > div:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-dropdown__item--active {

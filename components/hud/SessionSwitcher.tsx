@@ -6,6 +6,15 @@ import { useStudio } from "@/lib/store";
 import { formatRelativeTime } from "@/lib/constants";
 import type { SessionRecord } from "@/types/game";
 
+function shortenSessionLabel(label: string) {
+  const normalized = label.trim();
+  const match = normalized.match(/^(session)\s+(\d{2}):(\d{2})$/i);
+  if (match) {
+    return `${match[1]} ${match[2]}`;
+  }
+  return normalized;
+}
+
 export default function SessionSwitcher({
   sessions,
   activeKey,
@@ -30,8 +39,9 @@ export default function SessionSwitcher({
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const activeLabel =
-    sessions.find((s) => s.key === activeKey)?.label ?? activeKey?.split(":").pop() ?? "Default";
+  const activeLabel = shortenSessionLabel(
+    sessions.find((s) => s.key === activeKey)?.label ?? activeKey?.split(":").pop() ?? "Default",
+  );
 
   return (
     <div ref={ref} className="session-switcher">
@@ -42,15 +52,28 @@ export default function SessionSwitcher({
           fontSize: 7,
           padding: "3px 8px",
           whiteSpace: "nowrap",
-          display: "flex",
+          display: "inline-flex",
           alignItems: "center",
           gap: 4,
-          maxWidth: 140,
+          width: 104,
+          minWidth: 104,
+          maxWidth: 104,
+          flexShrink: 1,
         }}
         onClick={() => setOpen((prev) => !prev)}
         title="Switch session"
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{activeLabel}</span>
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          {activeLabel}
+        </span>
         <ChevronDown
           size={10}
           style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }}
