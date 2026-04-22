@@ -55,6 +55,9 @@ export function useTaskRouter(refs: TaskRouterRefs) {
           : (task?.sessionKey ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY));
       const actorName = task?.actorName ?? resolveSeatLabelForTask(refs.seats.current, seatId);
       const selectedModel = options?.model?.trim() || undefined;
+      const [selectedModelProvider, selectedModelId] = selectedModel?.includes("/")
+        ? selectedModel.split("/", 2)
+        : [undefined, selectedModel];
       const thinkingMode = options?.thinking?.trim() || undefined;
 
       log.info("sendTaskToGateway:start", {
@@ -67,7 +70,8 @@ export function useTaskRouter(refs: TaskRouterRefs) {
         sessionKey,
         actorName,
         message,
-        model: selectedModel,
+        model: selectedModelId,
+        modelProvider: selectedModelProvider,
         thinking: thinkingMode,
       });
 
@@ -89,7 +93,8 @@ export function useTaskRouter(refs: TaskRouterRefs) {
         .request("chat.send", {
           sessionKey,
           message,
-          ...(selectedModel ? { model: selectedModel } : {}),
+          ...(selectedModelId ? { model: selectedModelId } : {}),
+          ...(selectedModelProvider ? { modelProvider: selectedModelProvider } : {}),
           ...(thinkingMode ? { thinking: thinkingMode } : {}),
           idempotencyKey: taskId,
         })
@@ -99,7 +104,8 @@ export function useTaskRouter(refs: TaskRouterRefs) {
             seatId,
             sessionKey,
             actorName,
-            model: selectedModel,
+            model: selectedModelId,
+            modelProvider: selectedModelProvider,
             thinking: thinkingMode,
             response: res,
           });
@@ -123,7 +129,8 @@ export function useTaskRouter(refs: TaskRouterRefs) {
             seatId,
             sessionKey,
             actorName,
-            model: selectedModel,
+            model: selectedModelId,
+            modelProvider: selectedModelProvider,
             thinking: thinkingMode,
             errorMessage: err.message,
             errorStack: err.stack,
