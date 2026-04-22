@@ -33,19 +33,26 @@ export function useSession(refs: SessionRefs) {
     refs.stoppedRunIds.current.clear();
   }, [refs]);
 
-  const newSession = useCallback(() => {
-    const newKey = generateSessionKey();
-    const record = {
-      key: newKey,
-      label: `Session ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-      createdAt: new Date().toISOString(),
-    };
+  const createSession = useCallback(
+    (record?: SessionRecord) => {
+      const nextRecord: SessionRecord = record ?? {
+        key: generateSessionKey(),
+        label: `Session ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+        createdAt: new Date().toISOString(),
+      };
 
-    clearTransientState();
-    refs.dispatch.current({ type: "NEW_SESSION", session: record });
-    refs.setActiveSessionKey(newKey);
-    saveActiveSessionKey(newKey);
-  }, [refs, clearTransientState]);
+      clearTransientState();
+      refs.dispatch.current({ type: "NEW_SESSION", session: nextRecord });
+      refs.setActiveSessionKey(nextRecord.key);
+      saveActiveSessionKey(nextRecord.key);
+      return nextRecord;
+    },
+    [refs, clearTransientState],
+  );
+
+  const newSession = useCallback(() => {
+    createSession();
+  }, [createSession]);
 
   const switchSession = useCallback(
     async (sessionKey: string) => {
@@ -81,23 +88,25 @@ export function useSession(refs: SessionRefs) {
       if (bound) {
         await switchSession(bound);
       } else {
-        newSession();
+        const record = createSession();
         seatIdToSessionKeyRef.current.set(
           seatId,
-          refs.activeSessionKey.current ?? MAIN_SESSION_KEY,
+          record.key ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY,
         );
       }
     },
-    [newSession, switchSession, refs],
+    [createSession, switchSession, refs],
   );
 
   const newSessionForSeat = useCallback(
     (seatId: string) => {
-      newSession();
-      const newKey = refs.activeSessionKey.current ?? MAIN_SESSION_KEY;
-      seatIdToSessionKeyRef.current.set(seatId, newKey);
+      const record = createSession();
+      seatIdToSessionKeyRef.current.set(
+        seatId,
+        record.key ?? refs.activeSessionKey.current ?? MAIN_SESSION_KEY,
+      );
     },
-    [newSession, refs],
+    [createSession, refs],
   );
 
   const getBoundSessionForSeat = useCallback((seatId: string) => {
@@ -130,7 +139,9 @@ export function useSession(refs: SessionRefs) {
 
       try {
         const response = await client.request("sessions.list", agentId ? { agentId } : {});
-        const payload = (response.payload ?? {}) as { sessions?: Array<{ key?: string; createdAt?: number }> };
+        const payload = (response.payload ?? {}) as {
+          sessions?: Array<{ key?: string; createdAt?: number }>;
+        };
         const rows = Array.isArray(payload.sessions) ? payload.sessions : [];
         return rows.reduce<SessionRecord[]>((acc, row, index) => {
           const key = typeof row.key === "string" ? row.key : undefined;
@@ -165,6 +176,7 @@ export function useSession(refs: SessionRefs) {
 
   return {
     seatIdToSessionKeyRef,
+    createSession,
     newSession,
     switchSession,
     prepareSessionForSeat,

@@ -20,6 +20,7 @@ import type {
   SessionRecord,
 } from "@/types/game";
 import type { StudioSnapshot } from "@/types/game";
+import type { ModelChoice, ModelsListPayload } from "./gateway-types";
 import { gameEvents } from "./events";
 import {
   type PersistedSeatConfig,
@@ -56,6 +57,7 @@ interface StudioContextValue {
   disconnect: () => void;
   assignTask: (message: string, options?: ChatTaskOptions) => void;
   updateSeatConfig: (seatId: string, patch: Partial<SeatState>) => void;
+  createSession: (session?: SessionRecord) => SessionRecord;
   newSession: () => void;
   switchSession: (sessionKey: string) => void;
   prepareSessionForSeat: (seatId: string) => Promise<void>;
@@ -63,6 +65,8 @@ interface StudioContextValue {
   getBoundSessionForSeat: (seatId: string) => string | undefined;
   loadSessionChat: (sessionKey: string) => Promise<ChatMessage[]>;
   listSessionsForAgent: (agentId?: string) => Promise<SessionRecord[]>;
+  listModels: () => Promise<ModelChoice[]>;
+  patchSessionModel: (sessionKey: string, modelValue: string | null) => Promise<void>;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -363,6 +367,43 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     dispatchRef.current({ type: "UPDATE_SEAT_CONFIG", seatId, patch });
   }, []);
 
+  const listModels = useCallback(async (): Promise<ModelChoice[]> => {
+    const client = gateway.clientRef.current;
+    if (client && client.status === "connected") {
+      try {
+        const response = await client.request("models.list", {});
+        const payload = (response.payload ?? {}) as ModelsListPayload;
+        return Array.isArray(payload.models) ? payload.models : [];
+      } catch {
+        // fall through to HTTP fallback
+      }
+    }
+
+    try {
+      const response = await fetch("/api/internal/models", { cache: "no-store" });
+      if (!response.ok) return [];
+      const payload = (await response.json()) as { models?: ModelChoice[] };
+      return Array.isArray(payload.models) ? payload.models : [];
+    } catch {
+      return [];
+    }
+  }, [gateway.clientRef]);
+
+  const patchSessionModel = useCallback(
+    async (sessionKey: string, modelValue: string | null): Promise<void> => {
+      const client = gateway.clientRef.current;
+      if (!client || client.status !== "connected") {
+        throw new Error("gateway not connected");
+      }
+
+      await client.request("sessions.patch", {
+        key: sessionKey,
+        model: modelValue && modelValue.trim() ? modelValue.trim() : null,
+      });
+    },
+    [gateway.clientRef],
+  );
+
   return React.createElement(
     StudioContext.Provider,
     {
@@ -372,6 +413,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         disconnect: gateway.disconnect,
         assignTask: taskRouter.assignTask,
         updateSeatConfig,
+        createSession: session.createSession,
         newSession: session.newSession,
         switchSession: session.switchSession,
         prepareSessionForSeat: session.prepareSessionForSeat,
@@ -379,6 +421,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         getBoundSessionForSeat: session.getBoundSessionForSeat,
         loadSessionChat: session.loadSessionChat,
         listSessionsForAgent: session.listSessionsForAgent,
+        listModels,
+        patchSessionModel,
       },
     },
     children,
